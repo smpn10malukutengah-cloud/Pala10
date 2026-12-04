@@ -1,0 +1,145 @@
+name: Buat APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Tulis kode aplikasi
+        run: |
+          mkdir -p .
+          cat > settings.gradle <<'SELESAI'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          SELESAI
+          mkdir -p app
+          cat > app/build.gradle <<'SELESAI'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+            namespace 'id.pala10.app'
+            compileSdk 35
+            defaultConfig {
+              applicationId 'id.pala10.app'
+              minSdk 24
+              targetSdk 35
+              versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+              versionName '1.0'
+            }
+            signingConfigs { tetap {
+              storeFile file('kunci.jks'); storePassword 'pala10maltreng'
+              keyAlias 'pala10'; keyPassword 'pala10maltreng'
+            } }
+            buildTypes { debug { signingConfig signingConfigs.tetap } }
+          }
+          SELESAI
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'SELESAI'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.CAMERA"/>
+            <uses-feature android:name="android.hardware.camera" android:required="false"/>
+            <application android:label="PALA10" android:icon="@android:drawable/sym_def_app_icon"
+                android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:configChanges="orientation|screenSize|keyboardHidden">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          SELESAI
+          mkdir -p app/src/main/java/id/pala10/app
+          cat > app/src/main/java/id/pala10/app/MainActivity.java <<'SELESAI'
+          package id.pala10.app;
+
+          import android.Manifest;
+          import android.app.Activity;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.print.PrintManager;
+          import android.webkit.*;
+
+          public class MainActivity extends Activity {
+            static final String ALAMAT = "https://djenarkarto141116-cloud.github.io/PALA10MALTENG/";
+            WebView web;
+            ValueCallback<Uri[]> pilihan;
+
+            @Override
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              web = new WebView(this);
+              web.setFitsSystemWindows(true);
+              setContentView(web);
+              web.getSettings().setJavaScriptEnabled(true);
+              web.getSettings().setDomStorageEnabled(true);
+              web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+              web.addJavascriptInterface(new Cetak(), "Cetak");
+              web.setWebViewClient(new WebViewClient() {
+                @Override
+                public void onPageFinished(WebView v, String url) {
+                  v.evaluateJavascript("window.print=function(){Cetak.cetak()}", null);
+                }
+              });
+              web.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public void onPermissionRequest(PermissionRequest r) {
+                  if ("djenarkarto141116-cloud.github.io".equals(r.getOrigin().getHost()))
+                    r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                  else r.deny();
+                }
+                @Override
+                public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                  if (pilihan != null) pilihan.onReceiveValue(null);
+                  pilihan = cb;
+                  startActivityForResult(p.createIntent(), 2);
+                  return true;
+                }
+              });
+              if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{Manifest.permission.CAMERA}, 1);
+              web.loadUrl(ALAMAT);
+            }
+
+            @Override
+            protected void onActivityResult(int req, int res, Intent data) {
+              if (req == 2 && pilihan != null) {
+                pilihan.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+                pilihan = null;
+              }
+            }
+
+            @Override
+            public void onBackPressed() {
+              if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+            }
+
+            class Cetak {
+              @JavascriptInterface
+              public void cetak() {
+                runOnUiThread(() -> ((PrintManager) getSystemService(Context.PRINT_SERVICE))
+                    .print("PALA10", web.createPrintDocumentAdapter("PALA10"), null));
+              }
+            }
+          }
+          SELESAI
+          echo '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' | base64 -d > app/kunci.jks
+      - name: Bangun APK
+        run: gradle :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PALA10-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
